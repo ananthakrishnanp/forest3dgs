@@ -1,0 +1,26 @@
+# ──────────────────────────────────────────────────────────────────────────
+# torch / torchvision are PROVIDED by the RunPod PyTorch base image — do NOT
+# list them here. Listing them causes pip to re-download ~2 GB on every
+# setup run (pip resolves the version constraint against the package index
+# instead of the live environment).
+#
+# Required versions (asserted at runtime by setup_runpod.sh, not pinned):
+#   torch        >=2.0.0,<2.9.0   (>=2.9 breaks diff-gaussian-rasterization)
+#   torchvision  >=0.15.0,<0.24.0
+# ──────────────────────────────────────────────────────────────────────────
+numpy>=1.24.0
+scipy>=1.10.0
+Pillow>=9.5.0
+opencv-python>=4.7.0
+open3d>=0.17.0
+laspy>=2.4.0
+matplotlib>=3.7.0
+tqdm>=4.65.0
+pyyaml>=6.0
+scikit-learn>=1.2.0
+scikit-image>=0.20.0
+einops>=0.6.0
+plyfile>=0.8.1
+# 3D viewer used by scripts/view_gaussians.py — required on the pod for the
+# dashboard's "Launch Viewer" button.
+viser>=1.0.0

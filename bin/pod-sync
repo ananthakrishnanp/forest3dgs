@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# ────────────────────────────────────────────────────────────────────────
+# pod-sync — push local code/scripts to the pod's /workspace/forest_3dgs/
+#   Usage:  bin/pod-sync                  # rsync scripts/, dashboard/, requirements.txt
+#           bin/pod-sync --all            # push everything except data/output
+#           bin/pod-sync --pull           # pull pod outputs/ back locally
+# ────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+ALIAS="${POD_SSH_ALIAS:-runpod}"
+REMOTE="/workspace/forest_3dgs"
+DIR="$(pwd)"
+
+MODE="default"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --all)   MODE="all";  shift ;;
+        --pull)  MODE="pull"; shift ;;
+        -h|--help)
+            sed -n '2,5p' "$0" | sed 's/^# //'
+            exit 0 ;;
+        *) echo "unknown arg: $1" >&2; exit 1 ;;
+    esac
+done
+
+case "$MODE" in
+    default)
+        echo "pushing scripts/, dashboard/, requirements.txt to $ALIAS:$REMOTE/"
+        rsync -avz --progress \
+            --exclude='__pycache__' --exclude='.DS_Store' \
+            scripts/ "$ALIAS:$REMOTE/scripts/"
+        rsync -avz --progress \
+            --exclude='__pycache__' --exclude='.DS_Store' \
+            --exclude='.dashboard_state*.json' \
+            dashboard/ "$ALIAS:$REMOTE/dashboard/"
+        rsync -avz requirements.txt "$ALIAS:$REMOTE/"
+        ;;
+    all)
+        echo "pushing full repo (minus data/, output/, .git/) to $ALIAS:$REMOTE/"
+        rsync -avz --progress \
+            --exclude='.git/' --exclude='data/' --exclude='outputs/' --exclude='output/' \
+            --exclude='__pycache__' --exclude='.DS_Store' \
+            --exclude='*.ply' --exclude='*.las' --exclude='*.bin' \
+            --exclude='.dashboard_state*.json' \
+            "$DIR/" "$ALIAS:$REMOTE/"
+        ;;
+    pull)
+        mkdir -p outputs
+        echo "pulling /workspace/outputs/ → ./outputs/"
+        rsync -avz --progress "$ALIAS:/workspace/outputs/" ./outputs/
+        ;;
+esac
+
+echo "done."

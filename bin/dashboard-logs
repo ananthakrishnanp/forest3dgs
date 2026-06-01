@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# ────────────────────────────────────────────────────────────────────────
+# dashboard-logs — tail the streamlit log (live)
+#   Usage:  bin/dashboard-logs              # default port 8501
+#           bin/dashboard-logs --port 8502
+# ────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+PORT=8501
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --port) PORT="$2"; shift 2 ;;
+        -h|--help)
+            sed -n '2,5p' "$0" | sed 's/^# //'
+            exit 0 ;;
+        *) echo "unknown arg: $1" >&2; exit 1 ;;
+    esac
+done
+
+LOG="/tmp/streamlit_${PORT}.log"
+if [[ ! -f "$LOG" ]]; then
+    echo "no log at $LOG — was the dashboard started via bin/dashboard?" >&2
+    exit 1
+fi
+
+exec tail -f "$LOG"

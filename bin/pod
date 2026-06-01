@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# ────────────────────────────────────────────────────────────────────────
+# pod — quick SSH access to the RunPod GPU pod
+#   Usage:  bin/pod                       # interactive shell
+#           bin/pod -- <cmd> [args...]    # run a one-shot command
+#           bin/pod status                # GPU / disk / processes
+#           bin/pod logs colmap           # tail /workspace/colmap.log
+#           bin/pod logs train
+#           bin/pod logs lift
+# ────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+ALIAS="${POD_SSH_ALIAS:-runpod}"
+
+case "${1:-}" in
+    -h|--help)
+        sed -n '2,10p' "$0" | sed 's/^# //'
+        exit 0
+        ;;
+    status)
+        ssh "$ALIAS" '
+            echo "── GPU ──";          nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv,noheader
+            echo
+            echo "── /workspace ──";   df -h /workspace | tail -1
+            echo
+            echo "── data/ outputs/ ──"
+            du -sh /workspace/data/* /workspace/outputs/* 2>/dev/null | sort -h
+            echo
+            echo "── python / colmap / train procs ──"
+            pgrep -alf "colmap|train|viser|python3" | grep -v grep | head -10
+        '
+        ;;
+    logs)
+        which="${2:-train}"
+        case "$which" in
+            colmap|train|lift|viser|setup)  LOG="/workspace/${which}.log" ;;
+            *) echo "unknown log '$which' — try: colmap | train | lift | viser | setup" >&2; exit 1 ;;
+        esac
+        ssh "$ALIAS" "if [ -f $LOG ]; then tail -f $LOG; else echo 'no such log: $LOG'; fi"
+        ;;
+    --)
+        shift
+        exec ssh "$ALIAS" "$@"
+        ;;
+    "")
+        # No args → interactive shell, cd to /workspace
+        exec ssh -t "$ALIAS" "cd /workspace && exec \$SHELL -l"
+        ;;
+    *)
+        # Treat as inline command
+        exec ssh "$ALIAS" "$@"
+        ;;
+esac

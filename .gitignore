@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ipynb_checkpoints/
+*.egg-info/
+.venv/
+venv/
+
+# Data & large artifacts (sync separately, never commit)
+data/
+outputs/
+*.ply
+*.pt
+*.las
+*.npz
+*.splat
+
+# Dashboard local state — contains pod paths and S3 credentials, NEVER commit
+dashboard/.dashboard_state*.json
+.aws/
+
+# Secrets / local env
+.env
+*.local
+**/credentials
+
+# OS
+.DS_Store
+Thumbs.db

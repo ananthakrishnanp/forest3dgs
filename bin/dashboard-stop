@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# ────────────────────────────────────────────────────────────────────────
+# dashboard-stop — kill running Streamlit dashboards
+#   Usage:  bin/dashboard-stop          # stop all streamlit-dashboard procs
+#           bin/dashboard-stop --port 8501
+# ────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+PORT=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --port)  PORT="$2"; shift 2 ;;
+        -h|--help)
+            sed -n '2,6p' "$0" | sed 's/^# //'
+            exit 0 ;;
+        *) echo "unknown arg: $1" >&2; exit 1 ;;
+    esac
+done
+
+if [[ -n "$PORT" ]]; then
+    PIDS=$(lsof -iTCP:"$PORT" -sTCP:LISTEN -t -P 2>/dev/null || true)
+else
+    PIDS=$(pgrep -f 'streamlit run dashboard' 2>/dev/null || true)
+fi
+
+if [[ -z "$PIDS" ]]; then
+    echo "no streamlit dashboard running${PORT:+ on :$PORT}"
+    exit 0
+fi
+
+for pid in $PIDS; do
+    echo "killing pid $pid"
+    kill "$pid" 2>/dev/null || kill -9 "$pid" 2>/dev/null || true
+done
+sleep 1
+echo "stopped."

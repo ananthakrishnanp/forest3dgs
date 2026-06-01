@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# ────────────────────────────────────────────────────────────────────────
+# colmap-watch — poll the pod for COLMAP mapper progress
+#   Usage:  bin/colmap-watch                    # uses dataset from state
+#           bin/colmap-watch --dataset eucalyptus_01
+#           bin/colmap-watch --interval 30      # seconds between polls
+# ────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+ALIAS="${POD_SSH_ALIAS:-runpod}"
+INTERVAL=20
+DATASET=""
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --dataset)  DATASET="$2";  shift 2 ;;
+        --interval) INTERVAL="$2"; shift 2 ;;
+        -h|--help)
+            sed -n '2,6p' "$0" | sed 's/^# //'
+            exit 0 ;;
+        *) echo "unknown arg: $1" >&2; exit 1 ;;
+    esac
+done
+
+if [[ -z "$DATASET" ]] && [[ -f dashboard/.dashboard_state.json ]]; then
+    DATASET=$(python3 -c "import json; print(json.load(open('dashboard/.dashboard_state.json'))['config'].get('dataset_name',''))" 2>/dev/null || true)
+fi
+[[ -z "$DATASET" ]] && { echo "no --dataset given and none in state file" >&2; exit 1; }
+
+echo "watching COLMAP on $ALIAS for dataset '$DATASET' — Ctrl-C to stop"
+echo
+
+while true; do
+    bin/pod -- "
+        DS=/workspace/data/$DATASET
+        # mapper process?
+        MAPPER=\$(pgrep -af 'colmap mapper' | head -1)
+        # sparse/0 ready?
+        SPARSE=\$(ls -1 \$DS/sparse/0/*.txt 2>/dev/null | wc -l)
+        # cpu of mapper
+        if [ -n \"\$MAPPER\" ]; then
+            PID=\$(echo \"\$MAPPER\" | awk '{print \$1}')
+            STATS=\$(ps -p \$PID -o etime,%cpu,rss --no-headers 2>/dev/null || echo '?')
+        else
+            STATS=''
+        fi
+        # n_images registered (approximation from images.txt if present)
+        if [ -f \$DS/sparse/0/images.txt ]; then
+            N_IMG=\$(grep -c '^[0-9]' \$DS/sparse/0/images.txt 2>/dev/null || echo '?')
+        else
+            N_IMG=0
+        fi
+        printf '%s | mapper:%s | sparse files:%s | images:%s\n' \"\$(date +%H:%M:%S)\" \"\${STATS:-not running}\" \"\$SPARSE\" \"\$N_IMG\"
+    "
+    # Done?
+    if bin/pod -- "test -f /workspace/data/$DATASET/sparse/0/cameras.txt" 2>/dev/null; then
+        if ! bin/pod -- "pgrep -f 'colmap mapper' > /dev/null" 2>/dev/null; then
+            echo
+            echo "✓ COLMAP finished — sparse/0/cameras.txt exists, mapper exited"
+            break
+        fi
+    fi
+    sleep "$INTERVAL"
+done

@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# ────────────────────────────────────────────────────────────────────────
+# export-poster — render poster.html to a guaranteed-A1 PDF
+#   Usage:  bin/export-poster                    # → poster_A1.pdf
+#           bin/export-poster --out custom.pdf
+# ────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+OUT=poster_A1.pdf
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --out) OUT="$2"; shift 2 ;;
+        -h|--help) sed -n '2,6p' "$0" | sed 's/^# //'; exit 0 ;;
+        *) echo "unknown arg: $1" >&2; exit 1 ;;
+    esac
+done
+
+CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+[[ -x "$CHROME" ]] || CHROME=$(which google-chrome 2>/dev/null || which chromium 2>/dev/null)
+[[ -x "$CHROME" ]] || { echo "ERROR: no Chrome/Chromium found" >&2; exit 1; }
+
+"$CHROME" --headless --disable-gpu \
+    --print-to-pdf="$OUT" \
+    --no-pdf-header-footer \
+    --virtual-time-budget=4000 \
+    "file://$(pwd)/poster.html" >/dev/null 2>&1
+
+# Verify single-page A1
+python3 - "$OUT" <<'PY'
+import re, sys
+data = open(sys.argv[1],'rb').read()
+pages = len(re.findall(rb'/Type\s*/Page[^s]', data))
+boxes = re.findall(rb'/MediaBox\s*\[([^\]]+)\]', data)
+n = [float(x) for x in boxes[0].split()]
+w, h = n[2]-n[0], n[3]-n[1]
+size_mm = f"{w*25.4/72:.0f}×{h*25.4/72:.0f}mm"
+print(f"✓ wrote {sys.argv[1]}  ·  {pages} page  ·  {size_mm}  ·  {len(data)/1024:.0f} KB")
+if pages != 1: sys.exit("ERROR: poster exported as multiple pages")

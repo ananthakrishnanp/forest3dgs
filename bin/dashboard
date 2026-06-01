@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# ────────────────────────────────────────────────────────────────────────
+# dashboard — start the Streamlit dashboard
+#   Usage:  bin/dashboard              # COLMAP pipeline (app.py)
+#           bin/dashboard ue           # UE-poses pipeline (app_ue.py)
+#           bin/dashboard --port 8502  # custom port
+# ────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+PORT=8501
+APP="dashboard/app.py"
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        ue|UE|app_ue)        APP="dashboard/app_ue.py"; shift ;;
+        --port)              PORT="$2"; shift 2 ;;
+        -h|--help)
+            sed -n '2,7p' "$0" | sed 's/^# //'
+            exit 0 ;;
+        *)                   echo "unknown arg: $1" >&2; exit 1 ;;
+    esac
+done
+
+# Kill any existing instance on the same port
+if lsof -iTCP:"$PORT" -sTCP:LISTEN -t -P 2>/dev/null | head -1 > /tmp/_dash.pid; then
+    OLD=$(cat /tmp/_dash.pid)
+    if [[ -n "$OLD" ]]; then
+        echo "stopping existing streamlit (pid $OLD on :$PORT)"
+        kill "$OLD" 2>/dev/null || true
+        sleep 1
+    fi
+fi
+rm -f /tmp/_dash.pid
+
+echo "starting $APP on http://localhost:$PORT"
+nohup streamlit run "$APP" --server.port "$PORT" --server.headless true \
+    > /tmp/streamlit_${PORT}.log 2>&1 &
+PID=$!
+echo "  pid=$PID · log=/tmp/streamlit_${PORT}.log"
+
+# Wait briefly then check it's actually listening
+sleep 2
+if lsof -iTCP:"$PORT" -sTCP:LISTEN -n -P > /dev/null 2>&1; then
+    echo "  ready: http://localhost:$PORT"
+else
+    echo "  ERROR: streamlit didn't start, tailing log:"
+    tail -20 "/tmp/streamlit_${PORT}.log" >&2
+    exit 1
+fi

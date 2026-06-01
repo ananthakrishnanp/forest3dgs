@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# ────────────────────────────────────────────────────────────────────────
+# clean-pod — wipe a dataset's artifacts on the pod and reset dashboard state
+#   Usage:  bin/clean-pod                          # uses dataset from state
+#           bin/clean-pod --dataset eucalyptus_01
+#           bin/clean-pod --keep-images            # keep uploaded RGBs+masks
+#           bin/clean-pod --dry-run                # show what would be deleted
+# ────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+ALIAS="${POD_SSH_ALIAS:-runpod}"
+DATASET=""
+KEEP_IMAGES=false
+DRY=false
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --dataset)     DATASET="$2"; shift 2 ;;
+        --keep-images) KEEP_IMAGES=true; shift ;;
+        --dry-run|-n)  DRY=true; shift ;;
+        -h|--help)
+            sed -n '2,7p' "$0" | sed 's/^# //'
+            exit 0 ;;
+        *) echo "unknown arg: $1" >&2; exit 1 ;;
+    esac
+done
+
+# Default dataset from dashboard state
+if [[ -z "$DATASET" ]] && [[ -f dashboard/.dashboard_state.json ]]; then
+    DATASET=$(python3 -c "import json; print(json.load(open('dashboard/.dashboard_state.json'))['config'].get('dataset_name',''))" 2>/dev/null || true)
+fi
+if [[ -z "$DATASET" ]]; then
+    echo "no --dataset given and could not read it from .dashboard_state.json" >&2
+    exit 1
+fi
+
+echo "dataset: $DATASET"
+echo "pod:     $ALIAS"
+
+if [[ "$KEEP_IMAGES" == true ]]; then
+    REMOTE_CMD=$(cat <<EOF
+set -e
+cd /workspace/data/$DATASET 2>/dev/null && rm -rfv database.db masks_undistorted sparse manifest.json || true
+rm -rfv /workspace/data/${DATASET}_undistorted /workspace/outputs/${DATASET} || true
+rm -fv  /workspace/{colmap,train,lift,viser,setup}.log 2>/dev/null || true
+echo
+echo "── kept ──"
+ls -la /workspace/data/$DATASET 2>/dev/null || echo "(directory removed)"
+EOF
+)
+else
+    REMOTE_CMD=$(cat <<EOF
+set -e
+rm -rfv /workspace/data/$DATASET /workspace/data/${DATASET}_undistorted /workspace/outputs/${DATASET} || true
+rm -fv  /workspace/{colmap,train,lift,viser,setup}.log 2>/dev/null || true
+echo
+ls -la /workspace/data/ /workspace/outputs/ 2>/dev/null
+EOF
+)
+fi
+
+if [[ "$DRY" == true ]]; then
+    echo
+    echo "would run on $ALIAS:"
+    echo "─────────────────────────────────────────"
+    echo "$REMOTE_CMD"
+    echo "─────────────────────────────────────────"
+    exit 0
+fi
+
+# Confirm
+echo
+read -p "Proceed with deletion? [y/N] " ans
+[[ "$ans" =~ ^[Yy]$ ]] || { echo "aborted."; exit 0; }
+
+ssh "$ALIAS" "$REMOTE_CMD"
+
+# Reset dashboard state for everything except pod_config, data_prep
+if [[ -f dashboard/.dashboard_state.json ]]; then
+    python3 - <<PY
+import json, pathlib
+for p in [pathlib.Path('dashboard/.dashboard_state.json'),
+          pathlib.Path('dashboard/.dashboard_state_ue.json')]:
+    if not p.exists(): continue
+    data = json.loads(p.read_text())
+    for k in ('upload','pod_setup','colmap','undistort','verify_poses',
+              'train','filter','label_lift','viewer'):
+        if k in data.get('steps', {}):
+            data['steps'][k] = {'status': 'not_started', 'result': {}}
+    p.write_text(json.dumps(data, indent=2))
+    print(f'reset: {p}')
+PY
+fi
+
+echo "done."
